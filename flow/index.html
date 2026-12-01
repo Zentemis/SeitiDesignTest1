@@ -159,7 +159,7 @@ body{overflow-x:hidden}
           const d = el('circle', 'tok', th); d.setAttribute('r', [3.4, 2.8, 2.3][k]); e.push(d); });
         return e; });
       return {t0: C.t[i], dots}; });
-    return {lanes, paths, C, toks};
+    return {lanes, paths, C, toks, trail: D.trail || TRAIL};
   });
 
   function frame(T) {
@@ -167,7 +167,7 @@ body{overflow-x:hidden}
     sets.forEach(S => {
       const out = GR.map(() => LV.map(() => []));
       S.lanes.forEach(L => L.cm.forEach(([ph, m]) => {
-        const TR = TRAIL * m, head = (T + ph) % L.dur, tail = head - TR;
+        const TR = S.trail * m, head = (T + ph) % L.dur, tail = head - TR;
         if (tail < 0) return;
         const hp = pos(L, head);
         if (view && (hp[1] < view[0] || hp[1] > view[1])) return;
