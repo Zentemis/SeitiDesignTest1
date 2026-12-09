@@ -454,6 +454,8 @@ body{overflow-x:hidden}
   };
   fit();
   addEventListener('resize', fit);
+  addEventListener('load', fit);                       // the page height changes once the fonts are in
+  if (document.fonts) document.fonts.ready.then(fit);
 })();
 
 </script>
