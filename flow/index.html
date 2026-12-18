@@ -114,8 +114,12 @@ body{overflow-x:hidden}
 // faster where it narrows (speed ~ (widest/width)^0.85, slower near the banks), so their trails stretch in the
 // narrows. Packets of three tokens ride the track. ?still=T draws one frame at T seconds and stops (for stills);
 // prefers-reduced-motion also draws one frame. Hooks: window.curFrame(T) draws any moment; window.curView =
-// [y0, y1] limits comets to that band; window.curBoost scales the stream's speed (the flow page ties it to
-// scrolling). A data set's `mirror` groups get the same comets (e.g. a night-palette copy clipped to navy bands).
+// [y0, y1] limits comets and packets to that band; window.curBoost scales the stream's speed (the flow page ties
+// it to scrolling). A data set's `mirror` groups get the same comets (e.g. a night-palette copy clipped to navy
+// bands). Speed (owner 2026-12-13, "laggy"): every write restyles the element, so a path's d and a packet's
+// position are written only when they change, a packet off the screen is parked, and a group inside
+// data-vis="y0 y1,y0 y1" (the bands where it can show at all, e.g. a night copy clipped to the navy bands) stays
+// empty while curView is outside them.
 (() => {
   const NS = 'http://www.w3.org/2000/svg', q = /[?&]still=([\d.]+)/.exec(location.search);
   const T0 = q ? +q[1] : 0, once = !!q || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -128,6 +132,9 @@ body{overflow-x:hidden}
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (t[m] <= tau) lo = m; else hi = m; }
     const u = (tau - t[lo]) / ((t[hi] - t[lo]) || 1), p = L.p;
     return [p[2 * lo] + (p[2 * hi] - p[2 * lo]) * u, p[2 * lo + 1] + (p[2 * hi + 1] - p[2 * lo + 1]) * u, lo, hi]; };
+  const bands = h => { const v = h.closest('[data-vis]');
+    return v ? v.dataset.vis.split(',').map(b => b.trim().split(/\s+/).map(Number)) : null; };
+  const seen = (B, view) => !B || !view || B.some(([a, b]) => a < view[1] && b > view[0]);
 
   const sets = [...document.querySelectorAll('script.cur-data')].map(sc => {
     const D = JSON.parse(sc.textContent), g = document.getElementById(D.id), c = D.c, n = c.length / 3, R = rnd(D.seed);
@@ -148,25 +155,26 @@ body{overflow-x:hidden}
     const lanes = D.lanes.map(f => { const L = lane(f), k = Math.max(1, Math.round(L.dur * D.v0 / D.gap));
       L.cm = []; for (let i = 0; i < k; i++) L.cm.push([(i + R() * .8) * L.dur / k, .6 + R() * .9]);
       L.g = Math.abs(f) <= .3 ? 0 : Math.abs(f) <= .64 ? 1 : 2; return L; });
-    const hosts = [g, ...(D.mirror || []).map(id => document.getElementById(id))].filter(Boolean).map(h => h.querySelector('.cmts'));
-    const paths = hosts.map(host => GR.map(go => LV.map(lo => { const p = el('path', 'cmt', host); p.style.opacity = (go * lo).toFixed(3); return p; })));
-    // token packets go into every group (the main one and its mirrors), so they show in each palette's band
+    // comets and token packets go into every group (the main one and its mirrors), so they show in each palette's band
     const groups = [g, ...(D.mirror || []).map(id => document.getElementById(id))].filter(Boolean);
+    const hosts = groups.map(h => { const host = h.querySelector('.cmts');
+      return {B: bands(h), ps: GR.map(go => LV.map(lo => { const p = el('path', 'cmt', host);
+        p.style.strokeOpacity = (go * lo).toFixed(3); return {e: p, d: ''}; }))}; });     // not opacity: no layer per path
     const C = lane(0), ths = groups.map(h => h.querySelector('.toks'));
     const toks = D.tok.map(s0 => { const i = Math.max(0, C.s.findIndex(v => v >= s0));
       const dots = [0, 1, 2].map(k => { const e = [];
         ths.forEach(th => { if (!k) { const h = el('circle', 'tok-h', th); h.setAttribute('r', 9); e.push(h); }
           const d = el('circle', 'tok', th); d.setAttribute('r', [3.4, 2.8, 2.3][k]); e.push(d); });
         return e; });
-      return {t0: C.t[i], dots}; });
-    return {lanes, paths, C, toks, trail: D.trail || TRAIL};
+      return {t0: C.t[i], dots, off: [false, false, false]}; });
+    return {lanes, hosts, C, toks, trail: D.trail || TRAIL};
   });
 
   function frame(T) {
     const view = window.curView;
     sets.forEach(S => {
-      const out = GR.map(() => LV.map(() => []));
-      S.lanes.forEach(L => L.cm.forEach(([ph, m]) => {
+      const on = S.hosts.map(H => seen(H.B, view)), out = GR.map(() => LV.map(() => []));
+      if (on.some(Boolean)) S.lanes.forEach(L => L.cm.forEach(([ph, m]) => {
         const TR = S.trail * m, head = (T + ph) % L.dur, tail = head - TR;
         if (tail < 0) return;
         const hp = pos(L, head);
@@ -178,11 +186,19 @@ body{overflow-x:hidden}
           out[L.g][k].push(d + 'L' + f1(b[0]) + ' ' + f1(b[1]));
         }
       }));
-      S.paths.forEach(set => set.forEach((r, gi) => r.forEach((p, k) => p.setAttribute('d', out[gi][k].join('')))));
+      const ds = out.map(r => r.map(a => a.join('')));
+      S.hosts.forEach((H, h) => H.ps.forEach((r, gi) => r.forEach((P, k) => {
+        const d = on[h] ? ds[gi][k] : '';
+        if (d !== P.d) { P.e.setAttribute('d', d); P.d = d; }
+      })));
       const dur = S.C.dur;
       S.toks.forEach(P => P.dots.forEach((es, k) => {
         const p = pos(S.C, (((P.t0 + TOK * (T - GAP * k)) % dur) + dur) % dur);
-        es.forEach(e => { e.setAttribute('cx', f1(p[0])); e.setAttribute('cy', f1(p[1])); });
+        const off = !!view && (p[1] < view[0] || p[1] > view[1]);
+        if (off && P.off[k]) return;                   // parked off the screen: nothing to redraw
+        P.off[k] = off;
+        const x = f1(p[0]), y = f1(p[1]);
+        es.forEach(e => { e.setAttribute('cx', x); e.setAttribute('cy', y); });
       }));
     });
   }
@@ -191,8 +207,20 @@ body{overflow-x:hidden}
   window.curFrame = frame;          // lets a preview or a test draw any moment
   if (once) frame(T0);
   else {
-    let T = T0, last = performance.now();
-    const tick = now => { T += Math.min(.1, (now - last) / 1000) * (window.curBoost || 1); last = now; frame(T); requestAnimationFrame(tick); };
+    // at most about 60 comet frames a second (a 120 Hz phone would draw them twice as often), and every other frame
+    // once a phone can't keep up (two seconds in a row averaging over 22 ms a frame, after the first 90 frames of
+    // loading): the comets drift a few px a second, so it barely shows, and scrolling and the pen get the time
+    let T = T0, last = performance.now(), at = -1e9, every = 1, k = 0, n = -90, sum = 0, slow = 0;
+    const tick = now => {
+      const dt = Math.min(.1, (now - last) / 1000);
+      T += dt * (window.curBoost || 1); last = now;
+      if (every === 1 && ++n > 0) {
+        sum += dt;
+        if (n === 60) { slow = sum > 1.32 ? slow + 1 : 0; if (slow === 2) every = 2; n = 0; sum = 0; }
+      }
+      if (now - at >= 12 && ++k >= every) { frame(T); at = now; k = 0; }
+      requestAnimationFrame(tick);
+    };
     requestAnimationFrame(tick);
   }
 })();
