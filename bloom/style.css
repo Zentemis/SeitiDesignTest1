@@ -1,0 +1,69 @@
+/* Opening screen. One typeface, four sizes, two colours, both taken from the picture. */
+@font-face{font-family:Page;src:url(fonts/familjen.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{
+  --ink:#051220; --foam:#f4f6ec;
+  --m:40px;                       /* page margin */
+  --col:330px;                    /* right column: the menu above, the photo credit below */
+  --k:13.01;                      /* width of the headline in its own font size: it runs exactly margin to margin */
+  --pull:.07em;                   /* the E's own side space, so its stem stands on the margin */
+  --stem:35.6;                    /* where the m of "model" stands, in % of the width: the button lines up with it */
+  --small:15px; --text:17px; --lead:clamp(20px,1.667vw,30px);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--ink);color:var(--foam);font:500 var(--text)/1.4 Page,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%}
+a{color:inherit;text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:.3em;text-decoration-thickness:1px}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--foam);outline-offset:4px}
+
+.bar{position:absolute;inset:0 0 auto;z-index:1;display:flex;justify-content:space-between;align-items:baseline;
+  padding:32px var(--m)}
+.name{font-size:var(--lead);font-weight:600;letter-spacing:-.01em}
+.links{display:flex;justify-content:space-between;width:var(--col)}
+.menu{display:none}
+
+.open{position:relative;isolation:isolate;overflow:hidden;min-height:100vh;min-height:100svh;display:flex;
+  flex-direction:column;justify-content:flex-end;padding:120px var(--m) 40px}
+.sea{position:absolute;inset:0;z-index:-2}
+.sea img{display:block;width:100%;height:100%;object-fit:cover;object-position:69% 35%}
+/* the water gets deeper towards the bottom, where the words are and where the page goes on */
+.open::before{content:"";position:absolute;inset:0;z-index:-1;background:
+  linear-gradient(to top,rgb(5 18 32/.92),rgb(5 18 32/.8) 13%,rgb(5 18 32/.54) 27%,rgb(5 18 32/.22) 42%,rgb(5 18 32/0) 58%),
+  linear-gradient(to bottom,rgb(5 18 32/.55),rgb(5 18 32/0) 17%)}
+
+.words{container-type:inline-size}
+h1{font-size:calc(100cqw / var(--k));font-weight:500;line-height:1;letter-spacing:-.03em;white-space:nowrap;
+  text-rendering:geometricPrecision;
+  margin-left:calc(-1 * var(--pull))}
+.row{display:grid;grid-template-columns:calc(1cqw * var(--stem)) auto 1fr;align-items:last baseline;margin-top:38px}
+.say{font-size:var(--lead);line-height:1.3;letter-spacing:-.005em;max-width:18em;text-wrap:balance}
+.btn{align-self:center;display:inline-flex;align-items:center;justify-content:center;height:56px;padding:0 28px;
+  border-radius:4px;background:var(--foam);color:var(--ink);font-weight:600}
+.btn:hover{background:#fff;text-decoration:none}
+.cap{justify-self:end;width:var(--col);font-size:var(--small);font-weight:400;line-height:1.5;letter-spacing:.01em}
+
+@media (max-width:1199px){
+  .row{grid-template-columns:auto 1fr;column-gap:44px}
+  .btn{justify-self:start}
+  .cap{grid-column:1/-1;justify-self:start;width:auto;margin-top:24px}
+}
+@media (max-width:760px){
+  :root{--m:20px;--k:5.11;--pull:.068em;--lead:min(20px,5vw);--small:13px}
+  .bar{padding:20px var(--m)}
+  .links{display:none}
+  .menu{display:block;position:relative}
+  .menu summary{list-style:none;cursor:pointer;padding:10px 0;margin:-10px 0}
+  .menu summary::-webkit-details-marker{display:none}
+  .menu nav{position:absolute;right:0;top:44px;display:grid;padding:8px 0;border-radius:4px;background:var(--foam);color:var(--ink)}
+  .menu nav a{padding:12px 24px;white-space:nowrap}
+  .open{padding:96px var(--m) 24px}
+  .open::before{background:
+    linear-gradient(to top,rgb(5 18 32/.94),rgb(5 18 32/.84) 24%,rgb(5 18 32/.56) 41%,rgb(5 18 32/.18) 55%,rgb(5 18 32/0) 66%),
+    linear-gradient(to bottom,rgb(5 18 32/.72),rgb(5 18 32/0) 15%)}
+  .sea img{object-position:50% 30%}
+  h1{line-height:.97;white-space:normal;text-wrap:balance}
+  .row{display:block;margin-top:20px}
+  .say{max-width:none;text-wrap:pretty}
+  .btn{width:100%;margin-top:26px}
+  .cap{margin-top:28px;width:auto;opacity:.85}
+}
