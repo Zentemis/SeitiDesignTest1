@@ -570,7 +570,9 @@ void main() {
     under *= 1. - .20 * texture(inkT, (p - 110. * deep * S + 18. * deep * SUN) / res).a;     // the ink floats, so its shadow lies a little beside it
     vec3 k = under * exp(-SOAK * body);
     k = mix(k, DEEP, 1. - exp(-.16 * body));
-    k = dyed(k, dense(texture(inkT, (p - 50. * deep * S) / res)) * (1. - .8 * open * net));      // the light lines shine through it
+    vec2 F = .9 * b.xy + .35 * G * run;                                                      // only the larger waves bend the ink, and never by much, or its edge gets jagged
+    F *= 40. * deep / (1. + 8. * length(F));
+    k = dyed(k, dense(texture(inkT, (p - F) / res)) * (1. - .8 * open * net));               // the light lines shine through it
     float lit = -dot(S, SUN);
     k += (clamp(-4.5 * dot(b.xy, SUN), -.07, .08) * smoothstep(.02, .16, h) + clamp(.3 * lit, -.012, .015)) * vec3(.92, 1., 1.02);   // the big waves round the bubble, and the small ones
     k = mix(k, vec3(1., 1., .985), .30 * smoothstep(.09, .17, lit));                         // a little gleam towards the sun
@@ -770,8 +772,6 @@ function start() {
   luck = dice(9);
   landT = runT = state = traces = look = scene = yarn = dye = null;
   bub.born = Infinity;                                      // not there yet, see swim()
-  quill.full = 0;
-  quill.at = null;
   size();
 }
 
@@ -814,7 +814,7 @@ function size() {
   state = [0, 1].map(() => target(gx, gy, 1, 'state'));
   look = target(gx, gy, 2, 'soft');
   yarn = [0, 1].map(() => target(LONG, 3, 2, 'state'));     // on new land the ink starts anew, too
-  quill.at = null;
+  Object.assign(quill, {at: null, born: Infinity});
   sharp();
 }
 function sharp() {                                          // how many pixels everything gets; the water itself always keeps its grid
@@ -837,9 +837,9 @@ function sharp() {                                          // how many pixels e
 //   yarn   first picture: where each point is (whole 16s and the rest: 16-bit numbers alone are too coarse for a wide screen)
 //          second picture: how strong its colour is, its age in seconds, 1 in water or 0 on sand, how hard the pen pressed
 //   dye    the thread drawn for the scene. r, g, b: one strand each, a: the haze around them
-const tint = ask.has('magenta') ? [.80, .10, .46] : [.15, .21, .66];                         // ?magenta shows the other colour, nothing else differs
+const tint = ask.has('blue') ? [.15, .21, .66] : [.80, .10, .46];                            // ?blue shows the other colour, nothing else differs
 const STRANDS = [[.05, 1.1, .83, 0], [.15, 2.6, 1.5, 2], [.19, -2.1, 2.3, 4]];               // how far each one swings inside the bubble, how fast across and down, where it starts
-const LONG = 2048, quill = {full: 0, at: null, wait: 0, nums: {}};                           // LONG: points in a strand
+const LONG = 2048, quill = {full: 0, born: Infinity, at: null, wait: 0, nums: {}};           // LONG: points in a strand. born: when the first ink came
 
 const YARN = `#version 300 es
 precision highp float; precision highp sampler2D; precision highp int;
@@ -867,8 +867,10 @@ void main() {
     k = kind(i.x - n, i.y);
     vec4 v = water(p);
     v = water(p + .5 * dt * v.yz);
-    vec2 x = vec2(5., 0.), go = v.yz + STIR * vec2(swell(p + x.yx) - swell(p - x.yx), swell(p - x) - swell(p + x)) * smoothstep(.04, .20, v.x);
     float r = length(p - bub.xy) / bub.z, wet = smoothstep(.02, .12, v.x);
+    vec3 flow = vec3(v.yz, 1.) * .5;                        // how the water moves in a small circle around it: one little swirl alone would put a kink into the thread
+    for (float a = .4; a < 6.5; a += .7854) { vec4 w = water(p + .3 * bub.z * vec2(cos(a), sin(a))); flow += vec3(w.yz, 1.) * smoothstep(.02, .12, w.x); }
+    vec2 x = vec2(5., 0.), go = mix(v.yz, flow.xy / flow.z, wet) + STIR * vec2(swell(p + x.yx) - swell(p - x.yx), swell(p - x) - swell(p + x)) * smoothstep(.04, .20, v.x);
     if (r < 2.4 && bub.w > .01) {                           // under the bubble lies only a thin film and behind it the water swirls, so there it goes the way of the water all around
       vec3 sum = vec3(0.);
       for (float a = 0.; a < 6.2; a += .7854) { vec4 w = water(bub.xy + 1.7 * bub.z * vec2(cos(a), sin(a))); sum += vec3(w.yz, 1.) * smoothstep(.02, .12, w.x); }
@@ -891,33 +893,51 @@ void main() {
 const LINE = YARN + `
 uniform float thick, wide;
 out vec2 v; out vec4 who;                                   // v: place across the band, strength. who: which strand it is
+const int R = 12;                                           // how many points to each side count
+vec2 q[2 * R + 1]; float on[2 * R + 1];
+vec2 soft(int c) {                                          // the strand without its smallest wiggles, c points further on
+  vec3 sum = vec3(0.);
+  for (int j = -8; j < 9; j++) sum += vec3(q[R + c + j], 1.) * on[R + c + j] * exp(-float(j * j) / 24.);
+  return sum.xy / sum.z;
+}
 void main() {
   int i = gl_VertexID >> 1, row = gl_InstanceID % 3; bool haze = gl_InstanceID == 3;
-  vec2 a = spot(i - 1, row), b = spot(i, row), c = spot(i + 1, row), d = spot(i + 2, row);
-  vec4 k = kind(i, row);
+  vec2 b = spot(i, row); vec4 k = kind(i, row);
+  v = vec2(0.); who = vec4(0.);
+  gl_Position = vec4(b / res * 2. - 1., 0., 1.);
+  if (k.x < .004 || b.x < -80. || b.y < -80. || b.x > res.x + 80. || b.y > res.y + 80.) return;        // empty or off the screen: that's most points, so this saves a lot
+  q[R] = b;
+  on[R] = 1.;
+  for (int d = -1; d < 2; d += 2) for (int j = 1; j <= R; j++) {                                       // outwards from this point, as far as the strand runs without a gap
+    int n = R + d * j;
+    q[n] = spot(i + d * j, row);
+    on[n] = on[n - d] * step(.01, kind(i + d * j, row).w) * (1. - smoothstep(25., 60., length(q[n] - q[n - d])));
+  }
   float s = min(min(kind(i - 1, row).x, k.x), min(kind(i + 1, row).x, kind(i + 2, row).x));
-  float gap = max(max(length(b - a), length(c - b)), length(d - c)), old = float(i) / float(LAST);
-  vec2 way = haze ? spot(i + 8, row) - spot(i - 8, row) : c - a;
+  float gap = max(max(length(b - q[R - 1]), length(q[R + 1] - b)), length(q[R + 2] - q[R + 1])), old = float(i) / float(LAST);
+  vec2 A = soft(-4), B = soft(0), C = soft(4), way = C - A;
+  float pull = length(way) / 8.;                            // how far the water has drawn it out, evened over eight steps: single steps would put teeth on its edge
+  float over = way.x * (B.y - A.y) - way.y * (B.x - A.x);   // which side the turn bulges to
+  float bend = 2. * abs(over) / (length(B - A) * length(C - B) * length(way) + .01);                   // 1 / radius of the turn
   way /= length(way) + 1e-4;
-  vec2 e = spot(i - 6, row), f = spot(i + 6, row);
-  float turn = smoothstep(.15, .80, length(f - e) / (length(f - b) + length(b - e) + .01));            // 0 in a tight fold
-  float slim = mix(.3, 1., turn) * mix(.15, 1., smoothstep(0., .5, s));                                // folds and ends get thin and pale, or they would be dark knots and blunt stumps
-  s *= mix(.12, 1., turn);
+  float side = float(gl_VertexID & 1) * 2. - 1., slim = mix(.6, 1., smoothstep(0., .4, s));            // the ends get a little thinner
+  s *= smoothstep(0., .45, s) / (1. + .8 * bend * bend * thick * thick);                               // but above all paler, or they would be hard hairs. Tight folds too, or they would be dark knots
   float gone = 1. - exp(-k.y / 2.5);                        // 0 at the bubble, close to 1 further down. Ink spreads: what it gains in width it loses in colour, but it never fades out
-  s *= smoothstep(0., .7, k.y) / (1. + 1.4 * gone) * (1. - smoothstep(.85, 1., old)) / (1. + gap * gap / 160.);
+  s *= smoothstep(0., .7, k.y) / (1. + 1.4 * gone) * (1. - smoothstep(.85, 1., old)) * (1. - smoothstep(18., 45., gap)) / (1. + pull * pull / 160.);
   float fine = row == 0 ? 1. : .72;
-  float w = slim * (haze ? 2.6 * thick + wide * gone : thick * k.w * fine * (1. + 1.5 * gone + 1.1 * exp(-k.y / .22)) / (1. + gap / 24.));
-  v = vec2(float(gl_VertexID & 1) * 2. - 1., s * (haze ? 1. : row == 0 ? .68 : .5));
+  float w = slim * (haze ? 2.6 * thick + wide * gone : thick * k.w * fine * (1. + 1.5 * gone + 1.1 * exp(-k.y / .22)) / (1. + pull / 24.));
+  if (side * over < 0.) w = min(w, .45 / max(bend, 1e-4));  // on the inner side never wider than the turn, or the band folds over and leaves a barb
+  v = vec2(side, s * (haze ? 1. : row == 0 ? .68 : .5));
   who = haze ? vec4(0., 0., 0., 1.) : row == 0 ? vec4(1., 0., 0., 0.) : row == 1 ? vec4(0., 1., 0., 0.) : vec4(0., 0., 1., 0.);
-  gl_Position = vec4(((a + 4. * b + c) / 6. + vec2(-way.y, way.x) * v.x * 2. * w) / res * 2. - 1., 0., 1.);
+  gl_Position = vec4((B + vec2(-way.y, way.x) * side * 2. * w) / res * 2. - 1., 0., 1.);
 }`;
 const STAIN = `#version 300 es
 precision highp float; in vec2 v; in vec4 who; out vec4 o;
 void main() { o = who * v.y * max(0., (exp(-4. * v.x * v.x) - .018) / .982); }`;
 
 function write(t, dt) {                                     // where the pen is, and how hard it presses
-  const due = front > ride.path[ride.end].late + 1360;      // the water comes first and gets a moment to settle
-  quill.full += ((due ? 1 : 0) - quill.full) * Math.min(1, dt * 1.5);
+  if (front > ride.path[ride.end].late + 1360) quill.born = Math.min(quill.born, t);         // the water comes first and gets a moment to settle
+  quill.full = ease(0, 2.6, t - quill.born);                // the first ink comes slowly, so the thread begins as a fine tip
   const at = STRANDS.map(([r, a, b, c]) => [bub.x + r * bub.full * Math.sin(a * t + c), bub.y + r * bub.full * Math.sin(b * t + 2 * c)]);
   const was = bub.born === t || !quill.at ? at : quill.at, far = Math.hypot(at[0][0] - was[0][0], at[0][1] - was[0][1]);
   const fast = Math.min(1, bub.speed / 1400), n = quill.nums = {fresh: 0};                   // a quick stroke is a thinner one
@@ -1071,6 +1091,25 @@ function bench() {
         for (let i = 0; i < t.w; i++) n += ink(i) > .5 * ink(best);
         if (ink(best) > .02) out.push([y, Math.round(best / t.w * W), +ink(best).toFixed(2), Math.round(n / t.w * W)]);
       }
+      return out;
+    },
+    ink() {                                                 // the thread alone, dark on white, before the water bends it
+      lay();
+      const t = dye, d = new Uint8Array(4 * t.w * t.h), c = Object.assign(document.createElement('canvas'), {width: t.w, height: t.h}), x = c.getContext('2d'), m = x.createImageData(t.w, t.h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.f);
+      gl.readPixels(0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      for (let i = 0; i < d.length; i += 4) {
+        m.data[i] = m.data[i + 1] = m.data[i + 2] = 255 * Math.max(0, (1 - d[i] / 255) * (1 - d[i + 1] / 255) * (1 - d[i + 2] / 255) - .18 * d[i + 3] / 255);
+        m.data[i + 3] = 255;
+      }
+      x.putImageData(m, 0, 0);
+      return c.toDataURL();
+    },
+    strand(row) {                                           // the points of one strand, newest first: x, y, strength, age, 1 in water or 0 on sand
+      const read = k => { const d = new Float32Array(4 * LONG); gl.readBuffer(gl.COLOR_ATTACHMENT0 + k); gl.readPixels(0, row, LONG, 1, gl.RGBA, gl.FLOAT, d); return d; };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, yarn[0].f);
+      const b = read(1), a = read(0), out = [];
+      for (let i = 0; i < 4 * LONG && b[i + 3] > 0; i += 4) out.push([16 * a[i] + a[i + 1], 16 * a[i + 2] + a[i + 3], b[i], b[i + 1], b[i + 2]].map(v => +v.toFixed(2)));
       return out;
     },
     info: () => ({W, H, gx, gy, cell, steps, rough, words, clock, front, level, path: ride.path.length, error: gl.getError()}),
